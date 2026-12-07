@@ -704,7 +704,7 @@ void updateBoxArt(void) {
 	if (ms().theme == TWLSettings::EThemeHBL || ms().macroMode || !ms().showBoxArt || boxArtLoaded) return;
 
 	if (ms().theme != TWLSettings::ETheme3DS) {
-		clearBoxArt();
+		clearBoxArt(false);
 	}
 
 	sprintf(boxArtPath, "%s:/_nds/TWiLightMenu/boxart/%s.bmp", sys().isRunFromSD() ? "sd" : "fat", boxArtFilename);
@@ -720,10 +720,15 @@ void updateBoxArt(void) {
 		}
 	}
 	if (!tex().drawBoxArt(boxArtPath, (dsiFeatures() && ms().showBoxArt == 2))) { // Load box art
+		extern uint boxArtWidth, boxArtHeight;
+		if (ms().theme == TWLSettings::ETheme3DS && boxArtWidth == 256 && boxArtHeight == 192) {
+			clearBoxArt(false);
+		}
 		if (ms().theme == TWLSettings::ETheme3DS && !rocketVideo_topVisible) {
 			resumeRotatingCubesVideo();
 		}
 	}
+	redrawTopOverlays();
 	boxArtLoaded = true;
 }
 

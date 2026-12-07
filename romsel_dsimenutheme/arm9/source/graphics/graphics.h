@@ -31,7 +31,8 @@ void drawCurrentTime();
 
 bool loadPhotoList();
 void reloadPhoto();
-void clearBoxArt();
+void clearBoxArt(bool redrawOverlays = true);
+void redrawTopOverlays();
 
 // Resume the 3DS theme's background video after the band has been covered.
 void resumeRotatingCubesVideo();

@@ -95,6 +95,57 @@ static u8* boxArtCache = NULL;	// Size: 0x1B8000
 static bool boxArtFound[40] = {false};
 uint boxArtWidth = 0, boxArtHeight = 0;
 
+static u16* _topBorderBackup = NULL;
+static u16* _topBorderBackup2 = NULL;
+static bool _fullScreenBoxArt = false;
+static bool _topOverlaysNeedRedraw = false;
+
+static bool isFullScreenBoxArtSize(uint width, uint height) {
+	return width == SCREEN_WIDTH && height == SCREEN_HEIGHT && !ms().macroMode;
+}
+
+static void restoreCleanTopBg(void) {
+	const u16* src = _fullScreenBoxArt ? _topBorderBackup : _topBorderBuffer;
+	tonccpy(_bgSubBuffer, src, sizeof(u16) * 256 * 192);
+	if (boxArtColorDeband) {
+		const u16* src2 = _fullScreenBoxArt ? _topBorderBackup2 : _topBorderBuffer2;
+		tonccpy(_bgSubBuffer2, src2, sizeof(u16) * 256 * 192);
+	}
+}
+
+static void applyFullScreenBoxArt(void) {
+	if (!_fullScreenBoxArt) {
+		if (!_topBorderBackup) _topBorderBackup = new u16[256 * 192];
+		tonccpy(_topBorderBackup, _topBorderBuffer, sizeof(u16) * 256 * 192);
+		if (boxArtColorDeband) {
+			if (!_topBorderBackup2) _topBorderBackup2 = new u16[256 * 192];
+			tonccpy(_topBorderBackup2, _topBorderBuffer2, sizeof(u16) * 256 * 192);
+		}
+		_fullScreenBoxArt = true;
+	}
+	tonccpy(_topBorderBuffer, _bgSubBuffer, sizeof(u16) * 256 * 192);
+	if (boxArtColorDeband) {
+		tonccpy(_topBorderBuffer2, _bgSubBuffer2, sizeof(u16) * 256 * 192);
+	}
+	_topOverlaysNeedRedraw = true;
+}
+
+static void removeFullScreenBoxArt(void) {
+	if (!_fullScreenBoxArt) return;
+	tonccpy(_topBorderBuffer, _topBorderBackup, sizeof(u16) * 256 * 192);
+	if (boxArtColorDeband && _topBorderBackup2) {
+		tonccpy(_topBorderBuffer2, _topBorderBackup2, sizeof(u16) * 256 * 192);
+	}
+	_fullScreenBoxArt = false;
+	_topOverlaysNeedRedraw = true;
+}
+
+bool ThemeTextures::takeTopOverlaysRedraw(void) {
+	const bool redraw = _topOverlaysNeedRedraw;
+	_topOverlaysNeedRedraw = false;
+	return redraw;
+}
+
 ThemeTextures::ThemeTextures()
     : bubbleTexID(0), bipsTexID(0), scrollwindowTexID(0), buttonarrowTexID(0),
       movingarrowTexID(0), launchdotTexID(0), startTexID(0), startbrdTexID(0), settingsTexID(0), manualTexID(0), braceTexID(0),
@@ -1288,6 +1339,10 @@ bool ThemeTextures::drawBoxArtBmp(const char *filename, bool inMem) {
 
 	beginBgSubModify();
 
+	if (isFullScreenBoxArtSize(boxArtWidth, boxArtHeight)) {
+		restoreCleanTopBg();
+	}
+
 	u16* bmpImageBuffer = new u16[256 * 192];
 	u16* bmpImageBuffer2 = boxArtColorDeband ? new u16[256 * 192] : NULL;
 
@@ -1459,6 +1514,9 @@ bool ThemeTextures::drawBoxArtBmp(const char *filename, bool inMem) {
 			}
 		}
 	}
+	if (isFullScreenBoxArtSize(boxArtWidth, boxArtHeight)) {
+		applyFullScreenBoxArt();
+	}
 	commitBgSubModify();
 
 	if (image) delete[] image;
@@ -1504,6 +1562,10 @@ bool ThemeTextures::drawBoxArtPng(const char *filename, bool inMem) {
 	boxArtHeight = imageHeight;
 
 	beginBgSubModify();
+
+	if (isFullScreenBoxArtSize(boxArtWidth, boxArtHeight)) {
+		restoreCleanTopBg();
+	}
 
 	u16* bmpImageBuffer = new u16[256 * 192];
 	u16* bmpImageBuffer2 = boxArtColorDeband ? new u16[256 * 192] : NULL;
@@ -1581,6 +1643,9 @@ bool ThemeTextures::drawBoxArtPng(const char *filename, bool inMem) {
 			}
 		}
 	}
+	if (isFullScreenBoxArtSize(boxArtWidth, boxArtHeight)) {
+		applyFullScreenBoxArt();
+	}
 	commitBgSubModify();
 
 	delete[] bmpImageBuffer;
@@ -1594,6 +1659,7 @@ bool ThemeTextures::drawBoxArtPng(const char *filename, bool inMem) {
 // Redraw background over the boxart bounds
 void ThemeTextures::drawOverBoxArt(uint photoWidth, uint photoHeight) {
 	if (boxArtWidth == 0 || boxArtHeight == 0) return;
+	removeFullScreenBoxArt();
 	uint boxArtX = (SCREEN_WIDTH - boxArtWidth) / 2;
 	uint boxArtY = (SCREEN_HEIGHT - boxArtHeight) / 2;
 

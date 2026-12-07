@@ -1906,12 +1906,34 @@ ITCM_CODE void drawCurrentTime() {
 	reloadTime = false;
 }
 
-void clearBoxArt() {
+void redrawTopOverlays() {
+	if (!tex().takeTopOverlaysRedraw() || ms().macroMode) return;
+
+	reloadDate = true;
+	reloadTime = true;
+	tex().resetCachedVolumeLevel();
+	tex().resetCachedBatteryLevel();
+	tex().resetProfileName();
+	tex().drawProfileName();
+	drawCurrentDate();
+	drawCurrentTime();
+	tex().drawVolumeImageCached();
+	tex().drawBatteryImageCached();
+	if (ms().theme != TWLSettings::EThemeHBL) {
+		tex().drawShoulders(showLshoulder, showRshoulder);
+	}
+}
+
+void clearBoxArt(bool redrawOverlays) {
 	if (ms().macroMode) return;
 	tex().drawOverBoxArt(photoWidth, photoHeight);
 
 	extern uint boxArtWidth, boxArtHeight;
 	boxArtWidth = boxArtHeight = 0;
+
+	if (redrawOverlays) {
+		redrawTopOverlays();
+	}
 }
 
 // static char videoFrameFilename[256];
