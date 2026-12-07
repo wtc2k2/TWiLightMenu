@@ -53,7 +53,6 @@ jobs:
           mkdir -p ~/artifacts
 
           # Don't include unnecessary files in nightlies
-          rm -rf 7zfile/_nds/TWiLightMenu/extras/fonts
           rm -rf 7zfile/debug
           rm -rf 7zfile/roms
           rm "7zfile/3DS - CFW users/Games supported with widescreen.txt"
