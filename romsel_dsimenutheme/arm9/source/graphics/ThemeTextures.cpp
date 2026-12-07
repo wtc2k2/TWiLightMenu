@@ -1253,6 +1253,53 @@ ITCM_CODE void ThemeTextures::resetProfileName() {
 	_profileNameLoaded = false;
 }
 
+static u16* _topTransitionFrom = NULL;
+static u16* _topTransitionFrame = NULL;
+
+static bool topTransitionAllowed(void) {
+	return !ms().macroMode && !boxArtColorDeband && !videoOwnsTopBand();
+}
+
+static void snapshotTopForTransition(const u16* current) {
+	if (!_topTransitionFrom) _topTransitionFrom = new u16[256 * 192];
+	tonccpy(_topTransitionFrom, current, sizeof(u16) * 256 * 192);
+}
+
+static inline u16 lerp555(u16 a, u16 b, int t) {
+	const int ar = a & 31, ag = (a >> 5) & 31, ab = (a >> 10) & 31;
+	const int br = b & 31, bg = (b >> 5) & 31, bb = (b >> 10) & 31;
+	return BIT(15) | (ar + (((br - ar) * t) >> 5)) | ((ag + (((bg - ag) * t) >> 5)) << 5) | ((ab + (((bb - ab) * t) >> 5)) << 10);
+}
+
+static void playTopTransition(const u16* to, int x0, int y0, int w, int h, bool reveal) {
+	static const u8 revealAlpha[] = {10, 18, 24, 28, 31};
+	static const u8 revealSlide[] = {5, 3, 2, 1, 0};
+	static const u8 hideAlpha[] = {12, 22, 29};
+	const u8* alphas = reveal ? revealAlpha : hideAlpha;
+	const int steps = reveal ? sizeof(revealAlpha) : sizeof(hideAlpha);
+	if (!_topTransitionFrom || w <= 0 || h <= 0) return;
+	if (!_topTransitionFrame) _topTransitionFrame = new u16[256 * 192];
+	tonccpy(_topTransitionFrame, to, sizeof(u16) * 256 * 192);
+	const u16* from = _topTransitionFrom;
+	for (int step = 0; step < steps; step++) {
+		const int t = alphas[step];
+		const int slide = reveal ? revealSlide[step] : 0;
+		for (int y = y0; y < y0 + h; y++) {
+			const int sy = (y + slide < y0 + h) ? y + slide : -1;
+			const u16* fromRow = from + y * 256;
+			const u16* toRow = sy >= 0 ? to + sy * 256 : fromRow;
+			u16* outRow = _topTransitionFrame + y * 256;
+			for (int x = x0; x < x0 + w; x++) {
+				outRow[x] = lerp555(fromRow[x], toRow[x], t);
+			}
+		}
+		DC_FlushRange(_topTransitionFrame, sizeof(u16) * 256 * 192);
+		swiWaitForVBlank();
+		while (REG_VCOUNT != 191);
+		dmaCopyWords(2, _topTransitionFrame, BG_GFX_SUB, sizeof(u16) * 256 * 192);
+	}
+}
+
 void ThemeTextures::loadBoxArtToMem(const char *filename, int num) {
 	if (num < 0 || num > 39) {
 		return;
@@ -1337,7 +1384,11 @@ bool ThemeTextures::drawBoxArtBmp(const char *filename, bool inMem) {
 	bool alternatePixel = false;
 	bool alternatePixel2 = false;
 
-	beginBgSubModify();
+	const bool animated = topTransitionAllowed();
+	u16* current = beginBgSubModify();
+	if (animated) {
+		snapshotTopForTransition(current);
+	}
 
 	if (isFullScreenBoxArtSize(boxArtWidth, boxArtHeight)) {
 		restoreCleanTopBg();
@@ -1517,6 +1568,9 @@ bool ThemeTextures::drawBoxArtBmp(const char *filename, bool inMem) {
 	if (isFullScreenBoxArtSize(boxArtWidth, boxArtHeight)) {
 		applyFullScreenBoxArt();
 	}
+	if (animated) {
+		playTopTransition(_bgSubBuffer, imageXpos, imageYpos, boxArtWidth, boxArtHeight, true);
+	}
 	commitBgSubModify();
 
 	if (image) delete[] image;
@@ -1561,7 +1615,11 @@ bool ThemeTextures::drawBoxArtPng(const char *filename, bool inMem) {
 	boxArtWidth = imageWidth;
 	boxArtHeight = imageHeight;
 
-	beginBgSubModify();
+	const bool animated = topTransitionAllowed();
+	u16* current = beginBgSubModify();
+	if (animated) {
+		snapshotTopForTransition(current);
+	}
 
 	if (isFullScreenBoxArtSize(boxArtWidth, boxArtHeight)) {
 		restoreCleanTopBg();
@@ -1646,6 +1704,9 @@ bool ThemeTextures::drawBoxArtPng(const char *filename, bool inMem) {
 	if (isFullScreenBoxArtSize(boxArtWidth, boxArtHeight)) {
 		applyFullScreenBoxArt();
 	}
+	if (animated) {
+		playTopTransition(_bgSubBuffer, imageXpos, imageYpos, boxArtWidth, boxArtHeight, true);
+	}
 	commitBgSubModify();
 
 	delete[] bmpImageBuffer;
@@ -1656,14 +1717,19 @@ bool ThemeTextures::drawBoxArtPng(const char *filename, bool inMem) {
 	return true;
 }
 
+
 // Redraw background over the boxart bounds
-void ThemeTextures::drawOverBoxArt(uint photoWidth, uint photoHeight) {
+void ThemeTextures::drawOverBoxArt(uint photoWidth, uint photoHeight, bool animate) {
 	if (boxArtWidth == 0 || boxArtHeight == 0) return;
 	removeFullScreenBoxArt();
 	uint boxArtX = (SCREEN_WIDTH - boxArtWidth) / 2;
 	uint boxArtY = (SCREEN_HEIGHT - boxArtHeight) / 2;
 
-	beginBgSubModify();
+	const bool animated = animate && topTransitionAllowed();
+	u16* current = beginBgSubModify();
+	if (animated) {
+		snapshotTopForTransition(current);
+	}
 
 	clearTopGuiMask(boxArtX, boxArtY, boxArtWidth, boxArtHeight);
 	for (uint y = 0; y < boxArtHeight; y++) {
@@ -1674,6 +1740,9 @@ void ThemeTextures::drawOverBoxArt(uint photoWidth, uint photoHeight) {
 		}
 	}
 
+	if (animated) {
+		playTopTransition(_bgSubBuffer, boxArtX, boxArtY, boxArtWidth, boxArtHeight, false);
+	}
 	commitBgSubModify();
 }
 

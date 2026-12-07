@@ -85,7 +85,7 @@ private:
 	bool drawBoxArtBmp(const char* filename, bool inMem);
 	bool drawBoxArtPng(const char* filename, bool inMem);
 public:
-	void drawOverBoxArt(uint photoWidth, uint photoHeight);
+	void drawOverBoxArt(uint photoWidth, uint photoHeight, bool animate = false);
 	bool takeTopOverlaysRedraw(void);
 	void drawOverRotatingCubes();
 	void drawOverRotatingCubesBottom();

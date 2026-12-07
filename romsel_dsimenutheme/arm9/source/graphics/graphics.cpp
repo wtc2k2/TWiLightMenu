@@ -1926,7 +1926,7 @@ void redrawTopOverlays() {
 
 void clearBoxArt(bool redrawOverlays) {
 	if (ms().macroMode) return;
-	tex().drawOverBoxArt(photoWidth, photoHeight);
+	tex().drawOverBoxArt(photoWidth, photoHeight, true);
 
 	extern uint boxArtWidth, boxArtHeight;
 	boxArtWidth = boxArtHeight = 0;
