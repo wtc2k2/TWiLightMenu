@@ -1265,16 +1265,17 @@ static void snapshotTopForTransition(const u16* current) {
 	tonccpy(_topTransitionFrom, current, sizeof(u16) * 256 * 192);
 }
 
-static inline u16 lerp555(u16 a, u16 b, int t) {
-	const int ar = a & 31, ag = (a >> 5) & 31, ab = (a >> 10) & 31;
-	const int br = b & 31, bg = (b >> 5) & 31, bb = (b >> 10) & 31;
-	return BIT(15) | (ar + (((br - ar) * t) >> 5)) | ((ag + (((bg - ag) * t) >> 5)) << 5) | ((ab + (((bb - ab) * t) >> 5)) << 10);
+static inline u16 lerp555(u16 a, u16 b, u32 t) {
+	const u32 inv = 32 - t;
+	const u32 rb = (((a & 0x7C1F) * inv + (b & 0x7C1F) * t) >> 5) & 0x7C1F;
+	const u32 g = (((a & 0x03E0) * inv + (b & 0x03E0) * t) >> 5) & 0x03E0;
+	return BIT(15) | rb | g;
 }
 
-static void playTopTransition(const u16* to, int x0, int y0, int w, int h, bool reveal) {
-	static const u8 revealAlpha[] = {10, 18, 24, 28, 31};
-	static const u8 revealSlide[] = {5, 3, 2, 1, 0};
-	static const u8 hideAlpha[] = {12, 22, 29};
+ITCM_CODE static void playTopTransition(const u16* to, int x0, int y0, int w, int h, bool reveal) {
+	static const u8 revealAlpha[] = {13, 24, 30};
+	static const u8 revealSlide[] = {3, 1, 0};
+	static const u8 hideAlpha[] = {14, 26};
 	const u8* alphas = reveal ? revealAlpha : hideAlpha;
 	const int steps = reveal ? sizeof(revealAlpha) : sizeof(hideAlpha);
 	if (!_topTransitionFrom || w <= 0 || h <= 0) return;
@@ -1293,10 +1294,9 @@ static void playTopTransition(const u16* to, int x0, int y0, int w, int h, bool 
 				outRow[x] = lerp555(fromRow[x], toRow[x], t);
 			}
 		}
-		DC_FlushRange(_topTransitionFrame, sizeof(u16) * 256 * 192);
-		swiWaitForVBlank();
+		DC_FlushRange(_topTransitionFrame + y0 * 256, sizeof(u16) * 256 * h);
 		while (REG_VCOUNT != 191);
-		dmaCopyWords(2, _topTransitionFrame, BG_GFX_SUB, sizeof(u16) * 256 * 192);
+		dmaCopyWords(2, _topTransitionFrame + y0 * 256, BG_GFX_SUB + y0 * 256, sizeof(u16) * 256 * h);
 	}
 }
 
