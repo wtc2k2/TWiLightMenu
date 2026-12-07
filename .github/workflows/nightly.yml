@@ -39,6 +39,17 @@ jobs:
           rm pages.7z
       - name: Build TWiLightMenu++
         run: make package
+      - name: Add nds-bootstrap
+        run: |
+          mkdir -p nds-bootstrap
+          cd nds-bootstrap
+          curl -LO https://github.com/DS-Homebrew/nds-bootstrap/releases/latest/download/nds-bootstrap.7z
+          7z x nds-bootstrap.7z
+          cd ..
+          mv nds-bootstrap/release-bootstrap.ver 7zfile/_nds/
+          mv nds-bootstrap/nds-bootstrap-release.nds 7zfile/_nds/
+          mv nds-bootstrap/nds-bootstrap-hb-release.nds 7zfile/_nds/
+          rm -rf nds-bootstrap
       - name: Make booter and TWiLightMenu CIAs
         id: make-cias
         run: |
