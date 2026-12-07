@@ -95,6 +95,7 @@ static u8* boxArtCache = NULL;	// Size: 0x1B8000
 static bool boxArtFound[40] = {false};
 uint boxArtWidth = 0, boxArtHeight = 0;
 
+static bool _bgSubBatching = false;
 static u16* _topBorderBackup = NULL;
 static u16* _topBorderBackup2 = NULL;
 static bool _fullScreenBoxArt = false;
@@ -1033,7 +1034,7 @@ static void commitAroundBand(const u16 *src, u16 *dst, int bandY, bool async) {
 }
 
 u16 *ThemeTextures::beginBgSubModify() {
-	if (ms().macroMode)
+	if (ms().macroMode || _bgSubBatching)
 		return _bgSubBuffer;
 
 	u16* bgLoc = BG_GFX_SUB;
@@ -1055,7 +1056,7 @@ u16 *ThemeTextures::beginBgSubModify() {
 }
 
 void ThemeTextures::commitBgSubModify() {
-	if (ms().macroMode)
+	if (ms().macroMode || _bgSubBatching)
 		return;
 
 	u16* bgLoc = BG_GFX_SUB;
@@ -1272,31 +1273,42 @@ static inline u16 lerp555(u16 a, u16 b, u32 t) {
 	return BIT(15) | rb | g;
 }
 
-ITCM_CODE static void playTopTransition(const u16* to, int x0, int y0, int w, int h, bool reveal) {
-	static const u8 revealAlpha[] = {13, 24, 30};
-	static const u8 revealSlide[] = {3, 1, 0};
-	static const u8 hideAlpha[] = {14, 26};
-	const u8* alphas = reveal ? revealAlpha : hideAlpha;
-	const int steps = reveal ? sizeof(revealAlpha) : sizeof(hideAlpha);
-	if (!_topTransitionFrom || w <= 0 || h <= 0) return;
+ITCM_CODE static void playTopTransition(const u16* to) {
+	static const u8 alphas[] = {8, 16, 24};
+	if (!_topTransitionFrom) return;
 	if (!_topTransitionFrame) _topTransitionFrame = new u16[256 * 192];
-	tonccpy(_topTransitionFrame, to, sizeof(u16) * 256 * 192);
 	const u16* from = _topTransitionFrom;
-	for (int step = 0; step < steps; step++) {
-		const int t = alphas[step];
-		const int slide = reveal ? revealSlide[step] : 0;
-		for (int y = y0; y < y0 + h; y++) {
-			const int sy = (y + slide < y0 + h) ? y + slide : -1;
-			const u16* fromRow = from + y * 256;
-			const u16* toRow = sy >= 0 ? to + sy * 256 : fromRow;
-			u16* outRow = _topTransitionFrame + y * 256;
-			for (int x = x0; x < x0 + w; x++) {
-				outRow[x] = lerp555(fromRow[x], toRow[x], t);
-			}
+	for (u32 step = 0; step < sizeof(alphas); step++) {
+		const u32 t = alphas[step];
+		for (int i = 0; i < 256 * 192; i++) {
+			_topTransitionFrame[i] = lerp555(from[i], to[i], t);
 		}
-		DC_FlushRange(_topTransitionFrame + y0 * 256, sizeof(u16) * 256 * h);
+		DC_FlushRange(_topTransitionFrame, sizeof(u16) * 256 * 192);
 		while (REG_VCOUNT != 191);
-		dmaCopyWords(2, _topTransitionFrame + y0 * 256, BG_GFX_SUB + y0 * 256, sizeof(u16) * 256 * h);
+		dmaCopyWords(2, _topTransitionFrame, BG_GFX_SUB, sizeof(u16) * 256 * 192);
+	}
+}
+
+extern void redrawTopOverlays();
+
+static void redrawTopOverlaysBatched(void) {
+	_bgSubBatching = true;
+	redrawTopOverlays();
+	_bgSubBatching = false;
+}
+
+static void releaseOldBoxArt(uint oldWidth, uint oldHeight) {
+	removeFullScreenBoxArt();
+	if (oldWidth == 0 || oldHeight == 0) return;
+	const uint x0 = (SCREEN_WIDTH - oldWidth) / 2;
+	const uint y0 = (SCREEN_HEIGHT - oldHeight) / 2;
+	ThemeTextures::clearTopGuiMask(x0, y0, oldWidth, oldHeight);
+	for (uint y = 0; y < oldHeight; y++) {
+		const uint offset = x0 + (y0 + y) * SCREEN_WIDTH;
+		tonccpy(_bgSubBuffer + offset, _topBorderBuffer + offset, sizeof(u16) * oldWidth);
+		if (boxArtColorDeband) {
+			tonccpy(_bgSubBuffer2 + offset, _topBorderBuffer2 + offset, sizeof(u16) * oldWidth);
+		}
 	}
 }
 
@@ -1342,6 +1354,9 @@ bool ThemeTextures::drawBoxArt(const char *filename, bool inMem) {
 
 bool ThemeTextures::drawBoxArtBmp(const char *filename, bool inMem) {
 	logPrint("drawBoxArtBmp\n");
+
+	const uint oldBoxArtWidth = boxArtWidth;
+	const uint oldBoxArtHeight = boxArtHeight;
 
 	FILE* file = inMem ? NULL : fopen(filename, "rb");
 
@@ -1389,6 +1404,7 @@ bool ThemeTextures::drawBoxArtBmp(const char *filename, bool inMem) {
 	if (animated) {
 		snapshotTopForTransition(current);
 	}
+	releaseOldBoxArt(oldBoxArtWidth, oldBoxArtHeight);
 
 	if (isFullScreenBoxArtSize(boxArtWidth, boxArtHeight)) {
 		restoreCleanTopBg();
@@ -1568,8 +1584,9 @@ bool ThemeTextures::drawBoxArtBmp(const char *filename, bool inMem) {
 	if (isFullScreenBoxArtSize(boxArtWidth, boxArtHeight)) {
 		applyFullScreenBoxArt();
 	}
+	redrawTopOverlaysBatched();
 	if (animated) {
-		playTopTransition(_bgSubBuffer, imageXpos, imageYpos, boxArtWidth, boxArtHeight, true);
+		playTopTransition(_bgSubBuffer);
 	}
 	commitBgSubModify();
 
@@ -1585,6 +1602,9 @@ bool ThemeTextures::drawBoxArtBmp(const char *filename, bool inMem) {
 
 bool ThemeTextures::drawBoxArtPng(const char *filename, bool inMem) {
 	logPrint("drawBoxArtPng\n");
+
+	const uint oldBoxArtWidth = boxArtWidth;
+	const uint oldBoxArtHeight = boxArtHeight;
 
 	std::vector<unsigned char> image;
 	uint imageWidth, imageHeight;
@@ -1620,6 +1640,7 @@ bool ThemeTextures::drawBoxArtPng(const char *filename, bool inMem) {
 	if (animated) {
 		snapshotTopForTransition(current);
 	}
+	releaseOldBoxArt(oldBoxArtWidth, oldBoxArtHeight);
 
 	if (isFullScreenBoxArtSize(boxArtWidth, boxArtHeight)) {
 		restoreCleanTopBg();
@@ -1704,8 +1725,9 @@ bool ThemeTextures::drawBoxArtPng(const char *filename, bool inMem) {
 	if (isFullScreenBoxArtSize(boxArtWidth, boxArtHeight)) {
 		applyFullScreenBoxArt();
 	}
+	redrawTopOverlaysBatched();
 	if (animated) {
-		playTopTransition(_bgSubBuffer, imageXpos, imageYpos, boxArtWidth, boxArtHeight, true);
+		playTopTransition(_bgSubBuffer);
 	}
 	commitBgSubModify();
 
@@ -1741,7 +1763,8 @@ void ThemeTextures::drawOverBoxArt(uint photoWidth, uint photoHeight, bool anima
 	}
 
 	if (animated) {
-		playTopTransition(_bgSubBuffer, boxArtX, boxArtY, boxArtWidth, boxArtHeight, false);
+		redrawTopOverlaysBatched();
+		playTopTransition(_bgSubBuffer);
 	}
 	commitBgSubModify();
 }
@@ -2070,7 +2093,7 @@ ITCM_CODE void ThemeTextures::drawDateTime(const char *str, int posX, int posY, 
 	const int lastY = std::min(posY + dateTimeFont()->height(), (int)SCREEN_HEIGHT);
 	const int firstX = std::max(posX, 0);
 	const int lastX = std::min(posX + width, (int)SCREEN_WIDTH);
-	if (lastY > firstY && lastX > firstX) {
+	if (!_bgSubBatching && lastY > firstY && lastX > firstX) {
 		const size_t rowBytes = (lastX - firstX) * sizeof(u16);
 		while (REG_VCOUNT < 192); // Fix screen tearing; see commitBgMainModify on the bound
 		for (int y = firstY; y < lastY; y++) {

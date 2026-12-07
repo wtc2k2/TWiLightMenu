@@ -659,7 +659,7 @@ void moveCursor(bool right, const std::vector<DirEntry> dirContents, int maxEntr
 		if (firstMove) {
 			firstMove = false;
 			if (boxArtLoaded) {
-				if (!rocketVideo_topVisible)
+				if (!rocketVideo_topVisible && ms().theme != TWLSettings::EThemeDSi)
 					clearBoxArt();
 				if (ms().theme == TWLSettings::ETheme3DS) {
 					resumeRotatingCubesVideo();
@@ -699,11 +699,17 @@ void moveCursor(bool right, const std::vector<DirEntry> dirContents, int maxEntr
 }
 
 void updateBoxArt(void) {
-	if (!boxArtFound) return;
+	extern uint boxArtWidth, boxArtHeight;
+	if (!boxArtFound) {
+		if (ms().theme == TWLSettings::EThemeDSi && !ms().macroMode && boxArtWidth != 0) {
+			clearBoxArt();
+		}
+		return;
+	}
 	showSTARTborder = true;
 	if (ms().theme == TWLSettings::EThemeHBL || ms().macroMode || !ms().showBoxArt || boxArtLoaded) return;
 
-	if (ms().theme != TWLSettings::ETheme3DS) {
+	if (ms().theme != TWLSettings::ETheme3DS && ms().theme != TWLSettings::EThemeDSi) {
 		clearBoxArt(false);
 	}
 
@@ -720,7 +726,9 @@ void updateBoxArt(void) {
 		}
 	}
 	if (!tex().drawBoxArt(boxArtPath, (dsiFeatures() && ms().showBoxArt == 2))) { // Load box art
-		extern uint boxArtWidth, boxArtHeight;
+		if (ms().theme == TWLSettings::EThemeDSi && boxArtWidth != 0) {
+			clearBoxArt();
+		}
 		if (ms().theme == TWLSettings::ETheme3DS && boxArtWidth == 256 && boxArtHeight == 192) {
 			clearBoxArt(false);
 		}
